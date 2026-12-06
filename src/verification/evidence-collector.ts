@@ -34,6 +34,11 @@ export class EvidenceCollector {
     this.projectRoot = projectRoot;
   }
 
+  /** 切换执行目录（例如进入 worktree） */
+  setProjectRoot(path: string): void {
+    this.projectRoot = path;
+  }
+
   /**
    * 收集所有证据
    */
@@ -105,34 +110,42 @@ export class EvidenceCollector {
     evidenceDir: string
   ): Promise<Evidence> {
     const command = gate.command || 'npm run lint';
-    const outputFile = join(evidenceDir, 'lint-report.json');
+    const outputFile = join(evidenceDir, 'lint-report.log');
 
+    // 以退出码为核心判据；若输出为 JSON，则额外解析出 errorCount
+    let exitOk = true;
+    let output = '';
     try {
-      const { stdout, stderr } = await execAsync(`${command} --format json > "${outputFile}"`, {
-        cwd: this.projectRoot,
-        shell: true
-      });
-
-      const report = JSON.parse(await readFile(outputFile, 'utf-8'));
-      const errorCount = Array.isArray(report)
-        ? report.reduce((sum, file) => sum + file.errorCount, 0)
-        : 0;
-
-      return {
-        type: 'lint-report',
-        timestamp: '',
-        passed: errorCount === 0,
-        data: { errorCount, report },
-        artifacts: [outputFile]
-      };
-    } catch (error) {
-      return {
-        type: 'lint-report',
-        timestamp: '',
-        passed: !gate.failOnError,
-        data: { error: String(error) }
-      };
+      const { stdout, stderr } = await execAsync(command, { cwd: this.projectRoot });
+      output = stdout + stderr;
+    } catch (error: any) {
+      exitOk = false;
+      output = `${error?.stdout ?? ''}${error?.stderr ?? ''}${String(error)}`;
     }
+
+    let errorCount: number | null = null;
+    try {
+      const parsed = JSON.parse(output);
+      if (Array.isArray(parsed)) {
+        errorCount = parsed.reduce(
+          (sum: number, file: { errorCount?: number }) => sum + (file.errorCount ?? 0),
+          0
+        );
+      }
+    } catch {
+      // 非 JSON 输出（如文本报告），忽略
+    }
+    await writeFile(outputFile, output, 'utf-8');
+
+    // 退出码为 0 即通过；若有结构化 errorCount，则两者都要满足
+    const passed = exitOk && (errorCount === null || errorCount === 0);
+    return {
+      type: 'lint-report',
+      timestamp: '',
+      passed: gate.failOnError ? passed : true,
+      data: { exitOk, errorCount, output: output.slice(0, 5000) },
+      artifacts: [outputFile]
+    };
   }
 
   /**
@@ -142,54 +155,60 @@ export class EvidenceCollector {
     gate: QualityGate,
     evidenceDir: string
   ): Promise<Evidence> {
-    const command = gate.command || 'npm test -- --coverage --json';
-    const outputFile = join(evidenceDir, 'test-results.json');
+    const command = gate.command || 'npm test';
+    const outputFile = join(evidenceDir, 'test-results.log');
     const coverageFile = join(evidenceDir, 'coverage-summary.json');
 
+    // 解析阈值（如 "coverage >= 70%"）
+    const thresholdMatch = gate.threshold.match(/coverage\s*>=\s*(\d+)/);
+    const requiredCoverage = thresholdMatch ? parseInt(thresholdMatch[1], 10) : 0;
+
+    let testsPassed = true;
+    let output = '';
     try {
-      const { stdout } = await execAsync(command, {
-        cwd: this.projectRoot
-      });
-
-      // 保存测试结果
-      await writeFile(outputFile, stdout, 'utf-8');
-
-      // 尝试读取覆盖率报告
-      let coverage = null;
-      try {
-        const coveragePath = join(this.projectRoot, 'coverage', 'coverage-summary.json');
-        coverage = JSON.parse(await readFile(coveragePath, 'utf-8'));
-        await writeFile(coverageFile, JSON.stringify(coverage, null, 2), 'utf-8');
-      } catch {
-        // Coverage report may not exist
-      }
-
-      // 解析阈值
-      const thresholdMatch = gate.threshold.match(/coverage\s*>=\s*(\d+)/);
-      const requiredCoverage = thresholdMatch ? parseInt(thresholdMatch[1]) : 0;
-
-      const actualCoverage = coverage?.total?.lines?.pct || 0;
-      const passed = actualCoverage >= requiredCoverage;
-
-      return {
-        type: 'test-results',
-        timestamp: '',
-        passed,
-        data: {
-          coverage: actualCoverage,
-          requiredCoverage,
-          testResults: JSON.parse(stdout)
-        },
-        artifacts: [outputFile, coverageFile]
-      };
-    } catch (error) {
-      return {
-        type: 'test-results',
-        timestamp: '',
-        passed: false,
-        data: { error: String(error) }
-      };
+      const { stdout, stderr } = await execAsync(command, { cwd: this.projectRoot });
+      output = stdout + stderr;
+    } catch (error: any) {
+      // 非零退出码 = 测试失败
+      testsPassed = false;
+      output = `${error?.stdout ?? ''}${error?.stderr ?? ''}${String(error)}`;
     }
+    await writeFile(outputFile, output, 'utf-8');
+
+    // 读取覆盖率摘要（若存在）
+    let coverage: any = null;
+    try {
+      const coveragePath = join(this.projectRoot, 'coverage', 'coverage-summary.json');
+      coverage = JSON.parse(await readFile(coveragePath, 'utf-8'));
+      await writeFile(coverageFile, JSON.stringify(coverage, null, 2), 'utf-8');
+    } catch {
+      coverage = null;
+    }
+
+    const actualCoverage: number | null = coverage?.total?.lines?.pct ?? null;
+    let coveragePassed: boolean;
+    if (requiredCoverage > 0) {
+      coveragePassed = actualCoverage !== null && actualCoverage >= requiredCoverage;
+    } else {
+      coveragePassed = true;
+    }
+
+    const passed = testsPassed && coveragePassed;
+    const artifacts = [outputFile];
+    if (coverage) artifacts.push(coverageFile);
+
+    return {
+      type: 'test-results',
+      timestamp: '',
+      passed,
+      data: {
+        testsPassed,
+        coverage: actualCoverage,
+        requiredCoverage,
+        coveragePassed
+      },
+      artifacts
+    };
   }
 
   /**

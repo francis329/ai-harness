@@ -2,6 +2,7 @@ import { ContractManager } from './contract-manager.js';
 import { EnvironmentManager } from './environment-manager.js';
 import { EvidenceCollector } from '../verification/evidence-collector.js';
 import type { VersionContract, Status } from '../types/contract.js';
+import { join, isAbsolute } from 'path';
 
 /**
  * 任务编排器
@@ -15,12 +16,14 @@ export class Orchestrator {
   private contractManager: ContractManager;
   private environmentManager: EnvironmentManager;
   private evidenceCollector: EvidenceCollector;
+  private projectRoot: string;
 
   constructor(
     contractsDir: string,
     projectRoot: string,
     artifactsDir: string
   ) {
+    this.projectRoot = projectRoot;
     this.contractManager = new ContractManager(contractsDir);
     this.environmentManager = new EnvironmentManager(projectRoot);
     this.evidenceCollector = new EvidenceCollector(artifactsDir, projectRoot);
@@ -115,16 +118,14 @@ export class Orchestrator {
     message: string;
   }> {
     const contract = await this.contractManager.read(version);
+    // 优先使用 worktree；未创建 worktree 时回落到项目根目录，使门禁可在原地运行
     const worktreePath = contract.metadata?.worktree_path;
+    const workDir = worktreePath
+      ? (isAbsolute(worktreePath) ? worktreePath : join(this.projectRoot, worktreePath))
+      : this.projectRoot;
+    this.evidenceCollector.setProjectRoot(workDir);
 
-    if (!worktreePath) {
-      return {
-        success: false,
-        message: 'Worktree not found'
-      };
-    }
-
-    console.log(`🔍 Running quality gates for ${version}...`);
+    console.log(`🔍 Running quality gates for ${version} in ${workDir}...`);
 
     const evidences = await this.evidenceCollector.collectAll(
       version,

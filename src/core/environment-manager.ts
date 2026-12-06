@@ -1,7 +1,7 @@
 import { exec } from 'child_process';
 import { promisify } from 'util';
 import { join, resolve } from 'path';
-import { mkdir, rm } from 'fs/promises';
+import { mkdir } from 'fs/promises';
 
 const execAsync = promisify(exec);
 
@@ -154,11 +154,12 @@ export class EnvironmentManager {
   }
 
   /**
-   * 验证基准分支
+   * 验证工作树的基线是否为期望的提交的祖先
+   * 即：expectedBaseline 必须已包含在当前 HEAD 中
    */
   async verifyBaseline(worktreePath: string, expectedBaseline: string): Promise<boolean> {
     try {
-      const { stdout } = await execAsync('git merge-base --is-ancestor HEAD main', {
+      await execAsync(`git merge-base --is-ancestor ${expectedBaseline} HEAD`, {
         cwd: worktreePath
       });
       return true;

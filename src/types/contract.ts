@@ -109,9 +109,9 @@ export const VersionContractSchema = z.object({
   metadata: z.object({
     created_at: z.string().optional(),
     updated_at: z.string().optional(),
-    created_by: z.enum(['human', 'agent']).default('human'),
-    worktree_path: z.string().optional(),
-    branch_name: z.string().optional()
+    created_by: z.enum(['human', 'agent']).optional(),
+    worktree_path: z.string().nullish().describe('worktree 路径'),
+    branch_name: z.string().nullish().describe('分支名')
   }).optional()
 });
 

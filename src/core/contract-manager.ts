@@ -119,17 +119,46 @@ export class ContractManager {
       const allowedPaths = contract.execution?.allowed_paths || [];
       const forbiddenPaths = contract.execution?.forbidden_paths || [];
 
-      // 如果在禁止列表中，直接拒绝
-      if (forbiddenPaths.some(p => targetPath.startsWith(p))) {
+      const normalized = normalizePath(targetPath);
+
+      // 如果在禁止列表中，直接拒绝（禁止优先）
+      if (forbiddenPaths.some((p) => matchGlob(normalized, p))) {
         return false;
       }
 
-      // 如果定义了允许列表，检查是否在列表中
+      // 如果定义了允许列表，只有命中才允许
       if (allowedPaths.length > 0) {
-        return allowedPaths.some(p => targetPath.startsWith(p));
+        return allowedPaths.some((p) => matchGlob(normalized, p));
       }
     }
 
     return true;
   }
+}
+
+/** 统一路径分隔符并去掉前导 ./ */
+function normalizePath(p: string): string {
+  return p.replace(/\\/g, '/').replace(/^\.\//, '').trim();
+}
+
+/**
+ * 极简 glob 匹配，支持：
+ * - **  匹配任意层级
+ * - *   匹配单层内任意字符
+ * - .env / *.key 等直接子串匹配
+ */
+function matchGlob(path: string, pattern: string): boolean {
+  const pat = normalizePath(pattern);
+  // 无通配符：目录前缀匹配（src 允许 src/a.ts）或完全相等
+  if (!pat.includes('*')) {
+    return path === pat || path.startsWith(pat.replace(/\/+$/, '') + '/');
+  }
+  // 转成正则
+  const escaped = pat
+    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+    .replace(/\*\*/g, '§§')
+    .replace(/\*/g, '[^/]*')
+    .replace(/§§/g, '.*');
+  const re = new RegExp(`^${escaped}$`);
+  return re.test(path);
 }

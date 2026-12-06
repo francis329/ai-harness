@@ -41,3 +41,6 @@ artifacts/*/
 
 # Worktrees (managed by Harness)
 .worktrees/
+
+# Vitest coverage
+coverage/
