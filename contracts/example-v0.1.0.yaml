@@ -1,0 +1,159 @@
+# 版本合约示例
+# 这是一个完整的版本合约模板，展示了如何定义一个开发任务
+
+version: v0.1.0
+name: user-authentication
+description: 实现用户认证功能，包括注册、登录、密码重置
+type: feature
+
+# 需求定义
+requirements:
+  functional:
+    user_stories:
+      - story: 作为用户，我希望能够注册账号
+        acceptance_criteria:
+          - 用户可以通过邮箱和密码注册
+          - 密码强度至少包含8个字符，包括大小写字母和数字
+          - 邮箱格式验证
+          - 注册成功后自动登录
+        priority: high
+      
+      - story: 作为用户，我希望能够登录系统
+        acceptance_criteria:
+          - 支持邮箱密码登录
+          - 登录失败3次后账号锁定15分钟
+          - 登录成功返回JWT token
+        priority: high
+      
+      - story: 作为用户，我希望能够重置密码
+        acceptance_criteria:
+          - 通过邮箱接收重置链接
+          - 重置链接24小时内有效
+          - 重置后需要重新登录
+        priority: medium
+    
+    business_rules:
+      - 密码必须哈希存储（bcrypt）
+      - Token 有效期为7天
+      - 同一IP 1小时内最多5次注册请求
+
+  non_functional:
+    performance:
+      - 登录接口响应时间 < 200ms (P95)
+      - 注册接口响应时间 < 500ms (P95)
+    
+    security:
+      - 所有密码必须加密存储
+      - 使用HTTPS传输
+      - 实现CSRF保护
+      - 限流防止暴力破解
+    
+    scalability:
+      - 支持10000并发用户
+    
+    maintainability:
+      - 代码覆盖率 >= 80%
+      - 关键函数必须有文档注释
+
+# 交付物清单
+deliverables:
+  - type: code
+    path: src/api/auth/register.ts
+    description: 用户注册接口
+  
+  - type: code
+    path: src/api/auth/login.ts
+    description: 用户登录接口
+  
+  - type: code
+    path: src/api/auth/reset-password.ts
+    description: 密码重置接口
+  
+  - type: code
+    path: src/services/auth-service.ts
+    description: 认证服务层
+  
+  - type: code
+    path: src/models/user.ts
+    description: 用户数据模型
+  
+  - type: test
+    path: tests/api/auth.test.ts
+    description: 认证接口测试
+  
+  - type: test
+    path: tests/services/auth-service.test.ts
+    description: 认证服务测试
+  
+  - type: docs
+    path: docs/api/authentication.md
+    description: 认证API文档
+
+# 质量门禁
+quality_gates:
+  - name: lint
+    tool: eslint
+    command: npm run lint
+    threshold: "no-errors"
+    failOnError: true
+  
+  - name: test
+    tool: jest
+    command: npm test -- --coverage
+    threshold: "coverage >= 80%"
+    failOnError: true
+  
+  - name: type-check
+    tool: typescript
+    command: npm run type-check
+    threshold: "no-errors"
+    failOnError: true
+  
+  - name: security
+    tool: npm-audit
+    command: npm audit
+    threshold: "no-high-or-critical"
+    failOnError: true
+
+# 执行边界
+execution:
+  allowed_paths:
+    - src/api/auth/**
+    - src/services/auth-service.ts
+    - src/models/user.ts
+    - tests/**
+    - docs/api/**
+  
+  forbidden_paths:
+    - .env
+    - .env.local
+    - "**/*.key"
+    - secrets/**
+    - node_modules/**
+  
+  max_file_size: 500
+  
+  require_approval:
+    - deploy
+    - delete
+    - external-api-call
+    - database-migration
+
+# 当前状态
+status: spec
+
+# 证据要求
+evidence_requirements:
+  - test-results
+  - coverage-report
+  - lint-report
+  - type-check
+  - security-scan
+
+# 元数据（由系统自动填充）
+metadata:
+  created_at: "2026-10-11T09:00:00Z"
+  updated_at: "2026-10-11T09:00:00Z"
+  created_by: human
+  worktree_path: null
+  branch_name: null
